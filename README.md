@@ -8,9 +8,10 @@ Infrastructure-as-code for a personal Kubernetes homelab built on Dell Wyse 5070
 |------|-----|---------|------|
 | hl-01 | 4GB | 15GB | Kubernetes control plane |
 | hl-02 – hl-06 | 8GB | 64GB | Kubernetes workers |
+| hl-07 | 4GB | 300GB | Kubernetes worker (HP 8200 Elite; NIC is `eno1`, not `enp1s0`) |
 | nas | — | — | Synology NAS (persistent storage) |
 
-**Network:** `192.168.1.x` — nodes are statically configured at `.150–.155`.
+**Network:** `192.168.1.x` — nodes are statically configured at `.150–.156`.
 
 ## Repo Structure
 
@@ -43,6 +44,19 @@ docs/
   nas-runbook.md                   # NAS (nas-01) Kubernetes storage integration
 ```
 
+## Getting Started
+
+All tooling (Ansible, `kubectl`, `argocd`, `kubeseal`) lives in the devcontainer defined in `.devcontainer/`, not on the host. It's run with [DevPod](https://devpod.sh) using the **Podman** provider. Docker isn't installed, so VS Code's "Reopen in Container" won't work.
+
+```bash
+devpod up homelab              # start the container and open VS Code in it
+devpod up homelab --recreate   # rebuild after changing .devcontainer/
+```
+
+Inside the container the repo is at `/workspaces/homelab`, and `~/.kube` and `~/.claude` are mounted from the host. Run playbooks from `ansible/` (see `ansible/README.md`). The vault password goes in `ansible/.vault-password` (gitignored, backed up in 1Password).
+
+If the workspace doesn't exist yet: `devpod up ~/homelab --provider podman --ide vscode`.
+
 ## Provisioning
 
 1. **Network** — review IP assignments in `docs/router-setup-runbook.md`
@@ -64,5 +78,5 @@ See `ansible/README.md` for full details and the add-node workflow.
 ## Prerequisites
 
 - [1Password](https://1password.com) with SSH agent enabled (provides the `ansible_homelab` key)
-- Ansible installed on your local machine
+- [DevPod](https://devpod.sh) and Podman installed on the host (see [Getting Started](#getting-started))
 - SSH config entries for all nodes (see `docs/router-setup-runbook.md`)
