@@ -367,6 +367,15 @@ nslookup argocd.fiddlestick.org 192.168.1.161
 
 Once Pi-hole is confirmed healthy, remove the fallback DNS from the router.
 
+Also remove the `1.1.1.1` you set by hand on your phone and laptop. If it stays,
+they skip Pi-hole's ad blocking and can't find `.lan` names. On a Linux laptop,
+clear it in the connection's IPv4 settings, then check that only `192.168.1.161`
+is listed:
+
+```bash
+resolvectl dns
+```
+
 ### After the rename — also update
 
 - Ansible inventory: `ansible/inventory/hosts.yml` — change `pve-01` IP from `192.168.1.160` to `192.168.1.162`

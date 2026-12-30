@@ -1,196 +1,69 @@
-#h  Scanning Runbook — Epson FF-680W → Paperless
+# Scanning Runbook: Epson FF-680W → Paperless
 
-> **Scanner:** Epson FF-680W (network scanner, eSCL/AirScan)
-> **Destination:** Paperless-ngx at `https://paperless.fiddlestick.org`
-> **Script:** `scripts/scan-to-paperless.sh`
+| | |
+|---|---|
+| Scanner | Epson FF-680W, sheet feeder only (no flatbed) |
+| Network name | `EPSONFC85CC.lan` (known only to Pi-hole) |
+| Address | `192.168.1.10`, assigned by Pi-hole DHCP |
+| Linux driver | SANE `epsonds`. It also answers over WSD (`airscan`), but not eSCL |
+| Goes to | `https://paperless.fiddlestick.org`, owned by `admin` |
 
----
+## Scan a document
 
-## How It Works
+On polychrest or sophie:
 
-The script uses SANE with the `sane-airscan` backend, which speaks the scanner's
-native **eSCL** protocol over the network. No USB, no proprietary Epson driver.
-The scan is uploaded directly to Paperless via its REST API — no NFS mount needed.
-Works on the local LAN or remotely via Tailscale.
+1. Turn on the scanner and load the pages.
+2. In NAPS2, choose **Epson to Paperless** and click **Scan**.
 
----
+NAPS2 saves a PDF to `~/Scans/to-paperless`. A background job uploads it within
+about three minutes, then moves it to `~/Scans/uploaded`. If Paperless can't be
+reached, the PDF waits and is retried. Paperless does the text recognition.
 
-## One-Time Setup (Linux Laptop)
+## Set up a computer
 
-### 1. Install packages
+The dotfiles repo installs NAPS2, the scan profile and the upload job. See
+"Scanning to Paperless" in its
+[runbook](https://github.com/vbdjames/dotfiles/blob/main/RUNBOOK.md).
 
-```bash
-sudo apt install sane sane-utils sane-airscan img2pdf
-```
-
-`sane-airscan` auto-discovers the FF-680W via mDNS — no manual config file needed
-as long as the laptop and scanner are on the same network (or reachable via Tailscale).
-
-Verify the scanner is visible:
-
-```bash
-scanimage -L
-# Expected output includes something like:
-# device `airscan:escl:Epson FF-680W:http://192.168.1.xxx/eSCL/' is a ...
-```
-
-If the scanner doesn't appear, see [Troubleshooting](#troubleshooting).
-
-### 2. Get a Paperless API token
-
-1. Log in to `https://paperless.fiddlestick.org`
-2. Go to **Settings → API** (or `/api/auth/token/`)
-3. Click **Generate token** and copy it
-
-### 3. Add the token to your shell environment
-
-Add to `~/.bashrc` or `~/.zshrc` (or a `.env` file you source before scanning):
-
-```bash
-export PAPERLESS_TOKEN="your-token-here"
-```
-
-Reload your shell:
-
-```bash
-source ~/.bashrc
-```
-
-### 4. Make the script available
-
-From the homelab repo root:
-
-```bash
-ln -s "$(pwd)/scripts/scan-to-paperless.sh" ~/.local/bin/scan-to-paperless
-chmod +x ~/.local/bin/scan-to-paperless
-```
-
-Or add the `scripts/` directory to your `PATH`.
-
----
-
-## Usage
-
-### Quick scan (flatbed, colour, 300 dpi)
-
-```bash
-scan-to-paperless.sh
-```
-
-### Specify a title (shows up in Paperless immediately)
-
-```bash
-scan-to-paperless.sh --title "Electricity Bill April 2026"
-```
-
-### ADF — multi-page document
-
-Feed the pages into the ADF, then:
-
-```bash
-scan-to-paperless.sh --source "ADF Front"
-```
-
-For duplex:
-
-```bash
-scan-to-paperless.sh --source "ADF Duplex"
-```
-
-### Greyscale at lower resolution (faster, smaller file)
-
-```bash
-scan-to-paperless.sh --mode Gray --res 200
-```
-
-### All options
-
-```
-Options:
-  -s, --source   Flatbed | ADF Front | ADF Duplex  (default: Flatbed)
-  -r, --res      Scan resolution in DPI             (default: 300)
-  -m, --mode     Color | Gray | Lineart             (default: Color)
-  -d, --device   SANE device string (auto-detected if omitted)
-  -t, --title    Document title in Paperless
-  -h, --help     Show this help
-```
-
----
-
-## Resolution Guide
-
-| Use case | Resolution | Mode |
-|---|---|---|
-| Text / receipts | 200–300 dpi | Gray or Lineart |
-| Colour documents | 300 dpi | Color |
-| Photos for archiving | 600 dpi | Color |
-| Film (FF-680W speciality) | 1200–4800 dpi | Color |
-
-Paperless OCR works well at 300 dpi. Going higher mainly helps for photos/film.
-
----
+The upload job uses the `admin` account's API token. To see it, sign in to
+Paperless as `admin` and open **My Profile**. Don't regenerate it: every computer
+that uploads would stop working until it had the new one.
 
 ## Troubleshooting
 
-### Scanner not found (`scanimage -L` returns nothing)
-
-1. Confirm the scanner is powered on and connected to the network
-2. Confirm mDNS is working on the laptop:
-   ```bash
-   avahi-browse -rt _uscan._tcp
-   avahi-browse -rt _scanner._tcp
-   ```
-   You should see `Epson FF-680W` in the output.
-3. If mDNS is blocked (e.g. on a different VLAN), add the scanner IP manually
-   to `/etc/sane.d/airscan.conf`:
-   ```ini
-   [devices]
-   "Epson FF-680W" = http://192.168.1.XXX/eSCL/, eSCL
-   ```
-   Find the scanner IP in your router's DHCP table or the Epson app.
-
-### Remote scanning over Tailscale
-
-The scanner itself is not on the Tailscale network — mDNS doesn't traverse VPN.
-When connecting remotely, add the scanner IP explicitly in `airscan.conf` (see above).
-The IP is reachable via the `192.168.1.0/24` subnet route.
-
-### `img2pdf` not found
+**The scanner isn't found**
 
 ```bash
-sudo apt install img2pdf
+getent hosts EPSONFC85CC.lan
+scanimage -L
 ```
 
-### Upload returns 401
-
-Token is wrong or expired. Regenerate it in Paperless → Settings → API.
-
-### Upload returns 413
-
-The scan file exceeds the nginx body limit. The ingress is configured for 64 MB
-(`nginx.ingress.kubernetes.io/proxy-body-size: 64m`). Reduce resolution or split
-the document.
-
-### ADF scans stop early / miss pages
-
-Some ADF sources use slightly different strings. List what the backend reports:
+If the first command prints nothing, the computer probably isn't using Pi-hole for
+DNS. Look for a DNS server that was set by hand:
 
 ```bash
-scanimage --help --device-name="$(scanimage -L | grep -i epson | sed "s/.*\`\(.*\)'.*/\1/")"
+resolvectl dns
 ```
 
-Look for the `--source` option and use the exact string (e.g. `ADF` vs `ADF Front`).
+Only `192.168.1.161` should be listed for the Wi-Fi or Ethernet connection.
 
----
+**Scans don't reach Paperless**
 
-## Paperless Post-Scan
+```bash
+ls ~/Scans/to-paperless
+journalctl --user -u paperless-upload -n 20
+```
 
-Documents uploaded via the API go through the normal Paperless processing pipeline:
+- `401`: the token is wrong or was regenerated.
+- `413`: the file is over the 64 MB limit set in `infrastructure/paperless/paperless.yaml`.
+- `Uploaded`, but not in Paperless: check **File Tasks** in Paperless for an import error.
 
-1. **OCR** — text is extracted (30–60 seconds depending on pages)
-2. **Auto-tagging** — if you've configured correspondents/tags/types with matching rules
-3. **Inbox** — document appears in the Inbox view (untagged documents) for review and manual tagging
+## Older script
 
-Paperless does not auto-assign tags unless you've set up matching rules under
-**Settings → Matching**. A minimal useful rule: match on `--source Flatbed` in
-the title or content to auto-tag scanned documents.
+`scripts/scan-to-paperless.sh` scans and uploads in one command. It needs
+`PAPERLESS_TOKEN` to be set. Always give it a source, because it defaults to a
+flatbed this scanner doesn't have:
+
+```bash
+scripts/scan-to-paperless.sh --source "ADF Duplex"
+```
